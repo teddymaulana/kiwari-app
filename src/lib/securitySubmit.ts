@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { stampPhoto, stampTime } from "@/lib/photoStamp";
 
 // Write path for a guard's Absen Kehadiran and Laporan Patroli, used by
 // the Android app's JSON API (api/security/checkin, api/security/patroli).
@@ -45,6 +46,15 @@ async function parseReplaces(value: string | undefined, guard_id: string): Promi
     .eq("is_active", true)
     .maybeSingle();
   return data ? value : null;
+}
+
+// The photo to store: stamped with when it was taken and who/what it's
+// for (lib/photoStamp.ts), or the original if stamping fails.
+async function stampedUpload(photo: File, capturedAt: string | undefined, label: string) {
+  const stamped = await stampPhoto(photo, stampTime(parseCapturedAt(capturedAt)), label);
+  return stamped
+    ? { body: stamped, contentType: "image/jpeg", ext: "jpg" }
+    : { body: photo, contentType: photo.type, ext: photo.name.split(".").pop() || "jpg" };
 }
 
 export function isShiftType(value: string): value is ShiftType {
@@ -108,11 +118,15 @@ export async function saveCheckin(input: {
   }
 
   const admin = createAdminClient();
-  const ext = photo.name.split(".").pop() || "jpg";
-  const path = `checkin/${guard_id}/${Date.now()}-${checkin_type}-${crypto.randomUUID()}.${ext}`;
+  const upload = await stampedUpload(
+    photo,
+    input.captured_at,
+    `${guard.name} · Absen ${checkin_type === "pulang" ? "Pulang" : "Masuk"}`
+  );
+  const path = `checkin/${guard_id}/${Date.now()}-${checkin_type}-${crypto.randomUUID()}.${upload.ext}`;
   const { error: uploadError } = await admin.storage
     .from("bukti-kehadiran")
-    .upload(path, photo, { contentType: photo.type });
+    .upload(path, upload.body, { contentType: upload.contentType });
   if (uploadError) return { error: "Gagal mengunggah foto: " + uploadError.message };
 
   const { error } = await admin.from("security_checkins").insert({
@@ -200,11 +214,15 @@ export async function savePatrol(input: {
     return { error: `Patroli ${patrol_no} untuk shift ini sudah dikirim`, duplicate: true };
   }
 
-  const ext = photo.name.split(".").pop() || "jpg";
-  const photo_path = `patrol/${guard_id}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
+  const upload = await stampedUpload(
+    photo,
+    input.captured_at,
+    `${guard.name} · Patroli ${patrol_no} · Foto 1/${PATROL_PHOTOS}`
+  );
+  const photo_path = `patrol/${guard_id}/${Date.now()}-${crypto.randomUUID()}.${upload.ext}`;
   const { error: uploadError } = await admin.storage
     .from("bukti-kehadiran")
-    .upload(photo_path, photo, { contentType: photo.type });
+    .upload(photo_path, upload.body, { contentType: upload.contentType });
   if (uploadError) return { error: "Gagal mengunggah foto: " + uploadError.message };
 
   const { error } = await admin.from("security_patrols").insert({
@@ -247,15 +265,16 @@ export async function savePatrolPhoto(input: {
   }
   if (!input.client_id) return { error: "Laporan patroli tidak dikenal" };
   if (!input.photo || input.photo.size === 0) return { error: "Foto wajib diisi" };
-  if (!(await verifyGuard(input.guard_id, input.pin))) return { error: "Nama atau PIN salah" };
+  const guard = await verifyGuard(input.guard_id, input.pin);
+  if (!guard) return { error: "Nama atau PIN salah" };
 
   const admin = createAdminClient();
   const { data: patrol } = await admin
     .from("security_patrols")
-    .select("id")
+    .select("id, patrol_no")
     .eq("client_id", input.client_id.slice(0, 100))
     .eq("guard_id", input.guard_id)
-    .maybeSingle<{ id: string }>();
+    .maybeSingle<{ id: string; patrol_no: number }>();
   if (!patrol) return { error: "Laporan patroli belum terkirim" };
 
   const { data: existing } = await admin
@@ -266,11 +285,15 @@ export async function savePatrolPhoto(input: {
     .maybeSingle();
   if (existing) return { error: `Foto ${position} sudah terkirim`, duplicate: true, resend: true };
 
-  const ext = input.photo.name.split(".").pop() || "jpg";
-  const path = `patrol/${input.guard_id}/${Date.now()}-${position}-${crypto.randomUUID()}.${ext}`;
+  const upload = await stampedUpload(
+    input.photo,
+    input.captured_at,
+    `${guard.name} · Patroli ${patrol.patrol_no} · Foto ${position}/${PATROL_PHOTOS}`
+  );
+  const path = `patrol/${input.guard_id}/${Date.now()}-${position}-${crypto.randomUUID()}.${upload.ext}`;
   const { error: uploadError } = await admin.storage
     .from("bukti-kehadiran")
-    .upload(path, input.photo, { contentType: input.photo.type });
+    .upload(path, upload.body, { contentType: upload.contentType });
   if (uploadError) return { error: "Gagal mengunggah foto: " + uploadError.message };
 
   const { error } = await admin.from("security_patrol_photos").insert({

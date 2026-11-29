@@ -7,6 +7,10 @@ const nextConfig: NextConfig = {
   // instead.
   serverExternalPackages: ["tesseract.js"],
   outputFileTracingIncludes: {
+    // Font for stamping date/time onto absen & patroli photos
+    // (src/lib/photoStamp.ts reads it from node_modules at runtime, which
+    // the tracer can't see).
+    "/api/security/**": ["./node_modules/@fontsource/inter/files/inter-latin-{600,700}-normal.woff"],
     "/api/extract-receipt": [
       // Bundle the OCR language data into the deployed function so it's
       // read straight off local disk instead of downloaded from a CDN on
