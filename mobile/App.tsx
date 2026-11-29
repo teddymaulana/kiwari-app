@@ -655,7 +655,7 @@ function HomeScreen({
               </View>
             )}
           </View>
-          {shift.offSchedule && !replacesName ? (
+          {shift.offSchedule && !replacesName && !session.guard.masuk_only ? (
             <>
               <Text style={styles.error}>Anda tidak ada jadwal shift saat ini.</Text>
               <Text style={styles.muted}>
@@ -673,15 +673,18 @@ function HomeScreen({
             rejected="Absen masuk ditolak pengurus. Hubungi pengurus."
             onPress={() => onOpen("absen-masuk")}
           />
-          <ActionOrStatus
-            label="Absen Pulang"
-            status={pulang}
-            done="Sudah absen pulang"
-            waiting="Absen pulang tersimpan di HP"
-            rejected="Absen pulang ditolak pengurus. Hubungi pengurus."
-            onPress={() => onOpen("absen-pulang")}
-          />
+          {!session.guard.masuk_only && (
+            <ActionOrStatus
+              label="Absen Pulang"
+              status={pulang}
+              done="Sudah absen pulang"
+              waiting="Absen pulang tersimpan di HP"
+              rejected="Absen pulang ditolak pengurus. Hubungi pengurus."
+              onPress={() => onOpen("absen-pulang")}
+            />
+          )}
           {session.guard.needs_patrol !== false &&
+            !session.guard.masuk_only &&
             patrols.map((status, i) => (
               <ActionOrStatus
                 key={i}

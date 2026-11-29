@@ -901,3 +901,15 @@ create policy "pengurus read security_patrol_photos" on security_patrol_photos
 -- by the guard in the app. Null for absen masuk and older absen.
 
 alter table security_checkins add column if not exists report text;
+
+-- Absen-masuk-only guards (migration 2026-11-29_security_masuk_only).
+-- security_guards.masuk_only: guards who only do Absen Masuk — no Absen
+-- Pulang, no patrols, and no shift on the schedule to check against (so
+-- the app doesn't ask them to Ganti Shift). Rahmat is the first.
+
+alter table security_guards
+  add column if not exists masuk_only boolean not null default false;
+
+update security_guards
+set masuk_only = true, needs_patrol = false
+where lower(trim(name)) = 'rahmat';

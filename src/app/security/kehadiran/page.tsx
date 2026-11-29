@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { buktiHref } from "@/lib/bukti";
 import { getCurrentUser, SECURITY_KEHADIRAN_ACCESS } from "@/lib/auth";
 import { setGuardPin, rejectCheckin } from "./actions";
@@ -123,27 +124,33 @@ export default async function SecurityKehadiranPage({
     // Laporan Patroli photos 2–5 (photo 1 is security_patrols.photo_path).
     supabase
       .from("security_patrol_photos")
-      .select("id, patrol_id, position")
-      .returns<{ id: string; patrol_id: string; position: number }[]>(),
+      .select("id, patrol_id, position, photo_path")
+      .returns<{ id: string; patrol_id: string; position: number; photo_path: string }[]>(),
   ]);
 
-  // Patrol id → its photo links in order (photo 1, then 2–5).
-  const patrolPhotoLinks = new Map<string, string[]>();
+  // Patrol id → its photos in order (photo 1, then 2–5): the full-size
+  // link (signed on click, never expires) and the storage path, signed
+  // below for the thumbnail.
+  const patrolPhotoLinks = new Map<string, { href: string; path: string }[]>();
   (patrols ?? []).forEach((p) => {
-    if (p.photo_path) patrolPhotoLinks.set(p.id, [buktiHref("patrol", p.id)]);
+    if (p.photo_path) {
+      patrolPhotoLinks.set(p.id, [{ href: buktiHref("patrol", p.id), path: p.photo_path }]);
+    }
   });
   (patrolPhotos ?? [])
     .slice()
     .sort((a, b) => a.position - b.position)
     .forEach((ph) => {
       const list = patrolPhotoLinks.get(ph.patrol_id) ?? [];
-      list.push(buktiHref("patrol-photo", ph.id));
+      list.push({ href: buktiHref("patrol-photo", ph.id), path: ph.photo_path });
       patrolPhotoLinks.set(ph.patrol_id, list);
     });
 
   const guardMap = new Map((guards ?? []).map((g) => [g.id, g.name]));
   const activeGuards = (guards ?? []).filter((g) => g.is_active);
   const noPatrol = new Set((guards ?? []).filter((g) => g.needs_patrol === false).map((g) => g.id));
+  // Absen-masuk-only guards (Rahmat): no absen pulang, no patrols.
+  const masukOnly = new Set((guards ?? []).filter((g) => g.masuk_only).map((g) => g.id));
   const scheduled = new Set(
     (shifts ?? []).map((sh) => `${sh.guard_id}|${sh.shift_date}|${sh.shift_type}`)
   );
@@ -160,6 +167,22 @@ export default async function SecurityKehadiranPage({
   // still Tolak a wrong one from Riwayat Kehadiran.
   const history = (checkins ?? []).filter(inFilter);
   const filteredPatrols = (patrols ?? []).filter(inFilter);
+
+  // Thumbnails for the patrols shown: one batch of signed URLs (an hour is
+  // plenty for viewing the page). Photos already removed by Arsip Foto
+  // get no URL and show as "diarsipkan".
+  const thumbUrl = new Map<string, string>();
+  const thumbPaths = filteredPatrols.flatMap((p) =>
+    (patrolPhotoLinks.get(p.id) ?? []).map((ph) => ph.path)
+  );
+  if (thumbPaths.length > 0) {
+    const { data: signed } = await createAdminClient()
+      .storage.from("bukti-kehadiran")
+      .createSignedUrls(thumbPaths, 60 * 60);
+    (signed ?? []).forEach((sgn, i) => {
+      if (sgn.signedUrl && !sgn.error) thumbUrl.set(thumbPaths[i], sgn.signedUrl);
+    });
+  }
 
   // Rekap per Shift: one row per guard per shift with any activity in the
   // filter — absen masuk, absen pulang and every patrol time.
@@ -406,7 +429,9 @@ export default async function SecurityKehadiranPage({
                           )}
                         </>
                       ) : (
-                        <span className="text-gray-300">—</span>
+                        <span className="text-gray-300">
+                          {i === 1 && masukOnly.has(r.guard_id) ? "tidak perlu" : "—"}
+                        </span>
                       )}
                     </td>
                   ))}
@@ -533,23 +558,40 @@ export default async function SecurityKehadiranPage({
               <p className="text-sm text-gray-700 mt-1 whitespace-pre-wrap">{p.report}</p>
               <div className="text-xs text-gray-400 mt-1">
                 {sentTimes(p.submitted_at, p.captured_at, "Dikirim")}
-                {(patrolPhotoLinks.get(p.id) ?? []).length > 0 && (
-                  <>
-                    {" · Foto: "}
-                    {(patrolPhotoLinks.get(p.id) ?? []).map((href, i) => (
+              </div>
+              {(patrolPhotoLinks.get(p.id) ?? []).length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {(patrolPhotoLinks.get(p.id) ?? []).map((ph, i) => {
+                    const src = thumbUrl.get(ph.path);
+                    return src ? (
                       <a
-                        key={href}
-                        href={href}
+                        key={ph.href}
+                        href={ph.href}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-blue-600 hover:text-blue-700 mr-1.5"
+                        title={`Foto ${i + 1} — buka ukuran penuh`}
+                        className="block"
                       >
-                        {i + 1}
+                        {/* eslint-disable-next-line @next/next/no-img-element -- signed storage URL */}
+                        <img
+                          src={src}
+                          alt={`Foto ${i + 1} patroli ${guardMap.get(p.guard_id) ?? ""}`}
+                          loading="lazy"
+                          className="h-16 w-16 rounded border border-gray-200 object-cover hover:opacity-80"
+                        />
                       </a>
-                    ))}
-                  </>
-                )}
-              </div>
+                    ) : (
+                      <span
+                        key={ph.href}
+                        title="Foto sudah diarsipkan (lihat ZIP Arsip Foto)"
+                        className="flex h-16 w-16 items-center justify-center rounded border border-dashed border-gray-300 bg-gray-50 text-[10px] text-gray-400"
+                      >
+                        diarsipkan
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           ))}
           {filteredPatrols.length === 0 && (

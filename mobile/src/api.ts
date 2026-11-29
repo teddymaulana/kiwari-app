@@ -11,7 +11,14 @@ const APP_KEY = process.env.EXPO_PUBLIC_APP_KEY || "";
 
 // needs_patrol false = absen-only guard (no Laporan Patroli). Missing in
 // caches from before the field existed = patrols.
-export type Guard = { id: string; name: string; pin: string; needs_patrol?: boolean };
+// masuk_only: only Absen Masuk (no pulang, no patrols, no schedule).
+export type Guard = {
+  id: string;
+  name: string;
+  pin: string;
+  needs_patrol?: boolean;
+  masuk_only?: boolean;
+};
 // Laporan Patroli 1, 2, 3 per shift.
 export const MAX_PATROLS = 3;
 export type ShiftType = "pagi" | "malam";

@@ -56,12 +56,12 @@ export function isShiftType(value: string): value is ShiftType {
 export async function verifyGuard(
   guard_id: string,
   pin: string
-): Promise<{ id: string; name: string; needs_patrol: boolean } | null> {
+): Promise<{ id: string; name: string; needs_patrol: boolean; masuk_only: boolean } | null> {
   if (!guard_id || !pin) return null;
   const admin = createAdminClient();
   const { data: guard } = await admin
     .from("security_guards")
-    .select("id, name, pin, is_active, needs_patrol")
+    .select("id, name, pin, is_active, needs_patrol, masuk_only")
     .eq("id", guard_id)
     .maybeSingle<{
       id: string;
@@ -69,9 +69,15 @@ export async function verifyGuard(
       pin: string | null;
       is_active: boolean;
       needs_patrol: boolean | null;
+      masuk_only: boolean | null;
     }>();
   if (!guard || !guard.is_active || !guard.pin || guard.pin !== pin) return null;
-  return { id: guard.id, name: guard.name, needs_patrol: guard.needs_patrol !== false };
+  return {
+    id: guard.id,
+    name: guard.name,
+    needs_patrol: guard.needs_patrol !== false && guard.masuk_only !== true,
+    masuk_only: guard.masuk_only === true,
+  };
 }
 
 export async function saveCheckin(input: {
@@ -95,7 +101,11 @@ export async function saveCheckin(input: {
   if (!shift_date || !isShiftType(shift_type)) return { error: "Shift tidak valid" };
   if (!photo || photo.size === 0) return { error: "Foto wajib diisi" };
 
-  if (!(await verifyGuard(guard_id, pin))) return { error: "Nama atau PIN salah" };
+  const guard = await verifyGuard(guard_id, pin);
+  if (!guard) return { error: "Nama atau PIN salah" };
+  if (guard.masuk_only && checkin_type === "pulang") {
+    return { error: "Petugas ini hanya absen masuk" };
+  }
 
   const admin = createAdminClient();
   const ext = photo.name.split(".").pop() || "jpg";

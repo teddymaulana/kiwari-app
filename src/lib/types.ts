@@ -163,6 +163,8 @@ export type SecurityGuard = {
   is_active: boolean;
   // False for absen-only guards (no Laporan Patroli in the app).
   needs_patrol: boolean;
+  // Only Absen Masuk — no Absen Pulang, no patrols, no schedule (Rahmat).
+  masuk_only: boolean;
   created_at: string;
 };
 

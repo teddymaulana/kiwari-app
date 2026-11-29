@@ -106,8 +106,10 @@ export async function GET(request: NextRequest) {
   const [guardsRes, shiftsRes, checkinsRes, patrolsRes] = await Promise.all([
     supabase
       .from("security_guards")
-      .select("id, name, is_active, needs_patrol")
-      .returns<{ id: string; name: string; is_active: boolean; needs_patrol: boolean | null }[]>(),
+      .select("id, name, is_active, needs_patrol, masuk_only")
+      .returns<
+        { id: string; name: string; is_active: boolean; needs_patrol: boolean | null; masuk_only: boolean | null }[]
+      >(),
     supabase
       .from("security_shifts")
       .select("guard_id, shift_date, shift_type")
@@ -228,8 +230,10 @@ export async function GET(request: NextRequest) {
   [...checkins, ...patrols].forEach(noteSwap);
   slots.forEach((s) => s.patrols.sort((a, b) => a.patrol_no - b.patrol_no));
 
+  // Absen-masuk-only guards (Rahmat): masuk alone is complete.
+  const masukOnly = new Set(guards.filter((g) => g.masuk_only).map((g) => g.id));
   const statusOf = (s: Slot): Status | null => {
-    if (s.masuk && s.pulang) return "both";
+    if (s.masuk && (s.pulang || masukOnly.has(s.guard_id))) return "both";
     if (s.masuk) return "masuk";
     if (s.pulang) return "pulang";
     if (s.replacedBy) return "swap";
@@ -408,7 +412,7 @@ export async function GET(request: NextRequest) {
             ? "Sesuai jadwal"
             : "Di luar jadwal",
       clock(s.masuk),
-      clock(s.pulang),
+      masukOnly.has(s.guard_id) ? "—" : clock(s.pulang),
       status ? STATUS[status].label : "",
       ...(guard?.needs_patrol === false ? ["—", "—", "—"] : [p(1), p(2), p(3)]),
       s.pulangReport ?? "",

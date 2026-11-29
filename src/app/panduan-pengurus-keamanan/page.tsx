@@ -88,7 +88,8 @@ export default function PanduanPengurusKeamananPage() {
           <p>
             Petugas absen 2 kali per shift (<b>Absen Masuk</b> di awal, <b>Absen
             Pulang</b> di akhir) dan lapor <b>Patroli 1, 2, 3</b> (masing-masing 5 foto). Rahmat
-            hanya absen, tidak patroli. Semua jam tercatat dari HP petugas.
+            hanya <b>Absen Masuk</b> (tanpa absen pulang dan patroli); di Rekap kolom Pulang
+            tertulis &quot;tidak perlu&quot;. Semua jam tercatat dari HP petugas.
           </p>
           <p className="mt-2">
             <b>Tukar shift:</b> petugas yang tidak ada jadwal memilih <b>Ganti Shift</b> dan

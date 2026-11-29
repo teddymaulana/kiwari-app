@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
   const [guardsRes, shiftsRes, checkinsRes, patrolsRes] = await Promise.all([
     admin
       .from("security_guards")
-      .select("id, name, pin, needs_patrol")
+      .select("id, name, pin, needs_patrol, masuk_only")
       .eq("is_active", true)
       .not("pin", "is", null)
       .order("name"),

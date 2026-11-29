@@ -107,8 +107,8 @@ export default function PanduanSekuritiPage() {
             </li>
           </ol>
           <p className="mt-2">
-            Jam setiap patroli tercatat dan terlihat oleh pengurus. Petugas yang tidak
-            bertugas patroli (misalnya Rahmat) hanya melihat tombol absen.
+            Jam setiap patroli tercatat dan terlihat oleh pengurus. <b>Rahmat</b> hanya
+            melihat tombol <b>Absen Masuk</b> (tanpa absen pulang dan patroli).
           </p>
         </section>
 

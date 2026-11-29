@@ -181,6 +181,8 @@ export default async function SecurityPage({
     });
   }
   const guardName = new Map((guards ?? []).map((g) => [g.id, g.name]));
+  // Absen-masuk-only guards (Rahmat): masuk alone is a complete day.
+  const masukOnly = new Set((guards ?? []).filter((g) => g.masuk_only).map((g) => g.id));
   const absenState = (
     guardId: string,
     date: string,
@@ -196,10 +198,11 @@ export default async function SecurityPage({
       if (!p && !m) return null;
       const masuk = !!(p?.masuk || m?.masuk);
       const pulang = !!(p?.pulang || m?.pulang);
+      if (masuk && masukOnly.has(guardId)) return "both";
       return masuk && pulang ? "both" : masuk ? "masuk" : "pulang";
     }
     const a = absenMap.get(`${guardId}-${date}-${type}`);
-    if (a?.masuk && a.pulang) return "both";
+    if (a?.masuk && (a.pulang || masukOnly.has(guardId))) return "both";
     if (a?.masuk) return "masuk";
     if (a?.pulang) return "pulang";
     if (replacedBy.has(`${guardId}-${date}-${type}`)) return "swap";
