@@ -295,3 +295,58 @@ async function flushOnce(): Promise<string[]> {
   }
   return duplicates;
 }
+
+// Unfinished Laporan Patroli: the report text and photos taken so far,
+// kept on the phone so a back swipe, a stray tap, a logout or the app
+// closing doesn't throw away 4 of 5 photos. One draft per guard, shift
+// and patrol number; cleared once the report is sent or queued.
+const draftsFile = new File(Paths.document, "drafts.json");
+const draftsDir = new Directory(Paths.document, "drafts");
+
+export type DraftPhoto = { uri: string; captured_at: string };
+export type PatrolDraft = { report: string; photos: DraftPhoto[] };
+
+export const patrolDraftKey = (guardId: string, shift: Shift, patrolNo: number) =>
+  `${guardId}|${shift.shift_date}|${shift.shift_type}|${patrolNo}`;
+
+function loadDrafts(): Record<string, PatrolDraft> {
+  return readJson<Record<string, PatrolDraft>>(draftsFile, {});
+}
+
+export function loadPatrolDraft(key: string): PatrolDraft {
+  const draft = loadDrafts()[key];
+  if (!draft) return { report: "", photos: [] };
+  // Skip any photo file that has gone missing.
+  return { report: draft.report, photos: draft.photos.filter((p) => new File(p.uri).exists) };
+}
+
+export function savePatrolDraft(key: string, draft: PatrolDraft) {
+  const all = loadDrafts();
+  if (!draft.report && draft.photos.length === 0) delete all[key];
+  else all[key] = draft;
+  writeJson(draftsFile, all);
+}
+
+// Copies a camera photo into the app's own storage — the camera's file
+// sits in a cache folder Android may clear.
+export async function keepDraftPhoto(uri: string): Promise<string> {
+  draftsDir.create({ idempotent: true, intermediates: true });
+  const dest = new File(draftsDir, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`);
+  await new File(uri).copy(dest);
+  return dest.uri;
+}
+
+export function deleteDraftPhoto(uri: string) {
+  try {
+    new File(uri).delete();
+  } catch {
+    // already gone
+  }
+}
+
+export function clearPatrolDraft(key: string) {
+  const all = loadDrafts();
+  all[key]?.photos.forEach((p) => deleteDraftPhoto(p.uri));
+  delete all[key];
+  writeJson(draftsFile, all);
+}

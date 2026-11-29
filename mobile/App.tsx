@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  BackHandler,
   Image,
   KeyboardAvoidingView,
   Pressable,
@@ -30,6 +31,12 @@ import {
   refreshCache,
   checkinStatus,
   patrolSlots,
+  patrolDraftKey,
+  loadPatrolDraft,
+  savePatrolDraft,
+  keepDraftPhoto,
+  deleteDraftPhoto,
+  clearPatrolDraft,
   shiftReplacement,
   type CurrentShift,
   type Status,
@@ -202,6 +209,19 @@ export default function App() {
     };
   }, [sync]);
 
+  // Android back gesture/button inside the app goes back to the home
+  // screen instead of closing the app (and logging the guard out).
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (session && screen !== "home") {
+        setScreen("home");
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [session, screen]);
+
   const logout = () => {
     setSession(null);
     setScreen("home");
@@ -367,6 +387,7 @@ export default function App() {
         <PatroliScreen
           patrolNo={patrolNoOf(screen)}
           shift={shift}
+          draftKey={patrolDraftKey(session.guard.id, shift, patrolNoOf(screen))}
           onBack={() => setScreen("home")}
           onSubmit={(draft) => submit("patroli", draft, undefined, patrolNoOf(screen))}
         />
@@ -939,7 +960,7 @@ function MultiPhotoField({
   max,
 }: {
   photos: Photo[];
-  onChange: (photos: Photo[]) => void;
+  onChange: (photos: Photo[]) => void | Promise<void>;
   max: number;
 }) {
   const pct = Math.round((Math.min(photos.length, max) / max) * 100);
@@ -1073,18 +1094,38 @@ function AbsenScreen({
 function PatroliScreen({
   patrolNo,
   shift,
+  draftKey,
   onBack,
   onSubmit,
 }: {
   patrolNo: number;
   shift: Shift;
+  draftKey: string;
   onBack: () => void;
   onSubmit: (draft: Draft) => Promise<boolean>;
 }) {
-  const [report, setReport] = useState("");
-  const [photos, setPhotos] = useState<Photo[]>([]);
+  // Restored from the phone if this patrol was started earlier and the
+  // screen closed before sending (see loadPatrolDraft in src/store.ts).
+  const [initial] = useState(() => loadPatrolDraft(draftKey));
+  const [report, setReport] = useState(initial.report);
+  const [photos, setPhotos] = useState<Photo[]>(initial.photos);
   const [busy, setBusy] = useState(false);
   const complete = photos.length >= PATROL_PHOTOS;
+
+  // Every change is saved right away.
+  useEffect(() => {
+    savePatrolDraft(draftKey, { report, photos });
+  }, [draftKey, report, photos]);
+
+  const updatePhotos = async (next: Photo[]) => {
+    const kept = new Set(next.map((p) => p.uri));
+    photos.filter((p) => !kept.has(p.uri)).forEach((p) => deleteDraftPhoto(p.uri));
+    const had = new Set(photos.map((p) => p.uri));
+    const stored = await Promise.all(
+      next.map(async (p) => (had.has(p.uri) ? p : { ...p, uri: await keepDraftPhoto(p.uri) }))
+    );
+    setPhotos(stored);
+  };
 
   const submit = async () => {
     if (!complete) return;
@@ -1096,7 +1137,8 @@ function PatroliScreen({
       captured_at: first.captured_at,
       extraPhotos: rest.map((p) => ({ uri: p.uri, captured_at: p.captured_at })),
     });
-    if (!ok) setBusy(false);
+    if (ok) clearPatrolDraft(draftKey);
+    else setBusy(false);
   };
 
   return (
@@ -1111,7 +1153,12 @@ function PatroliScreen({
         placeholder="Contoh: Keliling blok A–D, semua aman. Lampu jalan blok C mati."
       />
       <Text style={styles.label}>Foto ({PATROL_PHOTOS} foto wajib)</Text>
-      <MultiPhotoField photos={photos} onChange={setPhotos} max={PATROL_PHOTOS} />
+      {initial.photos.length > 0 && (
+        <Text style={styles.muted}>
+          Melanjutkan laporan yang belum terkirim ({initial.photos.length} foto tersimpan).
+        </Text>
+      )}
+      <MultiPhotoField photos={photos} onChange={updatePhotos} max={PATROL_PHOTOS} />
       <Button
         label={`Kirim Laporan Patroli ${patrolNo}`}
         big
