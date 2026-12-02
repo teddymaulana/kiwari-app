@@ -48,6 +48,32 @@ function jakartaDate(daysBack = 0) {
 }
 const isDate = (v: string | undefined): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
+// Small photo thumbnail for Rekap per Shift: opens the full-size photo;
+// photos removed by Arsip Foto (no signed URL) show as "arsip".
+function Thumb({ href, src, alt }: { href: string; src: string | undefined; alt: string }) {
+  if (!src) {
+    return (
+      <span
+        title="Foto sudah diarsipkan (lihat ZIP Arsip Foto)"
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-dashed border-gray-300 bg-gray-50 text-[9px] text-gray-400"
+      >
+        arsip
+      </span>
+    );
+  }
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" title="Buka ukuran penuh" className="block shrink-0">
+      {/* eslint-disable-next-line @next/next/no-img-element -- signed storage URL */}
+      <img
+        src={src}
+        alt={alt}
+        loading="lazy"
+        className="h-10 w-10 rounded border border-gray-200 object-cover hover:opacity-80"
+      />
+    </a>
+  );
+}
+
 export default async function SecurityKehadiranPage({
   searchParams,
 }: {
@@ -172,9 +198,11 @@ export default async function SecurityKehadiranPage({
   // plenty for viewing the page). Photos already removed by Arsip Foto
   // get no URL and show as "diarsipkan".
   const thumbUrl = new Map<string, string>();
-  const thumbPaths = filteredPatrols.flatMap((p) =>
-    (patrolPhotoLinks.get(p.id) ?? []).map((ph) => ph.path)
-  );
+  // Absen photos (masuk/pulang) too, for Rekap per Shift.
+  const thumbPaths = [
+    ...filteredPatrols.flatMap((p) => (patrolPhotoLinks.get(p.id) ?? []).map((ph) => ph.path)),
+    ...history.flatMap((c) => (c.photo_path ? [c.photo_path] : [])),
+  ];
   if (thumbPaths.length > 0) {
     const { data: signed } = await createAdminClient()
       .storage.from("bukti-kehadiran")
@@ -409,7 +437,16 @@ export default async function SecurityKehadiranPage({
                     <td key={i} className="px-3 py-2 whitespace-nowrap">
                       {c ? (
                         <>
-                          <span className="tabular-nums">{clock(checkinAt(c))}</span>
+                          <div className="flex items-start gap-2">
+                            {c.photo_path && (
+                              <Thumb
+                                href={buktiHref("checkin", c.id)}
+                                src={thumbUrl.get(c.photo_path)}
+                                alt={`Foto absen ${i === 1 ? "pulang" : "masuk"} ${guardMap.get(r.guard_id) ?? ""}`}
+                              />
+                            )}
+                            <span className="tabular-nums">{clock(checkinAt(c))}</span>
+                          </div>
                           {i === 1 && c.report && (
                             <div
                               title={c.report}
@@ -441,13 +478,37 @@ export default async function SecurityKehadiranPage({
                         {noPatrol.has(r.guard_id) ? "tidak perlu" : "—"}
                       </span>
                     ) : (
-                      <span className="text-gray-700 tabular-nums">
-                        {r.patrols.map((p) => (
-                          <span key={p.id} className="mr-2">
-                            <span className="text-gray-400">P{p.patrol_no}</span> {clock(patrolAt(p))}
-                          </span>
-                        ))}
-                      </span>
+                      <div className="flex flex-wrap gap-2 text-gray-700 tabular-nums">
+                        {r.patrols.map((p) => {
+                          const photos = patrolPhotoLinks.get(p.id) ?? [];
+                          return (
+                            <div key={p.id} className="flex flex-col items-center gap-0.5 text-xs">
+                              {photos[0] ? (
+                                <span className="relative">
+                                  <Thumb
+                                    href={photos[0].href}
+                                    src={thumbUrl.get(photos[0].path)}
+                                    alt={`Foto patroli ${p.patrol_no} ${guardMap.get(r.guard_id) ?? ""}`}
+                                  />
+                                  {photos.length > 1 && (
+                                    <span
+                                      title={`${photos.length} foto — semua ada di Laporan Patroli`}
+                                      className="absolute -right-1 -top-1 rounded-full bg-gray-900 px-1 text-[9px] font-semibold leading-[14px] text-white"
+                                    >
+                                      {photos.length}
+                                    </span>
+                                  )}
+                                </span>
+                              ) : (
+                                <span className="h-10 w-10 rounded border border-dashed border-gray-200" />
+                              )}
+                              <span>
+                                <span className="text-gray-400">P{p.patrol_no}</span> {clock(patrolAt(p))}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
                     )}
                   </td>
                 </tr>
