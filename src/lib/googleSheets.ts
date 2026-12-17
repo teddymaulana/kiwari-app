@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAll } from "@/lib/fetchAll";
 import type { Household, Payment } from "@/lib/types";
 import { compareUnitNo, MONTH_NAMES } from "@/lib/types";
 
@@ -66,21 +67,6 @@ export async function buildYearTable(
   });
 
   return [header, ...rows];
-}
-
-// Supabase caps a single select at 1000 rows; a full year of payments
-// (households x 12) goes past that, so page through until a short page.
-async function fetchAll<T>(
-  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
-): Promise<T[]> {
-  const size = 1000;
-  const out: T[] = [];
-  for (let from = 0; ; from += size) {
-    const { data, error } = await page(from, from + size - 1);
-    if (error) throw new Error(error.message);
-    out.push(...(data ?? []));
-    if (!data || data.length < size) return out;
-  }
 }
 
 // Months up to and including this one are due, so their empty cells are

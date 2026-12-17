@@ -1,11 +1,13 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { buktiHref } from "@/lib/bukti";
+import { fetchAll } from "@/lib/fetchAll";
 import { getCurrentUser } from "@/lib/auth";
 import type { Settings } from "@/lib/types";
 import { formatRupiah } from "@/lib/types";
 import {
   buildKasLedgerRows,
+  type PaymentRow,
   withRunningSaldo,
   type KasLedgerRowWithSaldo,
 } from "@/lib/kasLedger";
@@ -110,7 +112,7 @@ export default async function MutasiPage() {
   const supabase = await createClient();
 
   const [
-    { data: payments },
+    payments,
     { data: contributions },
     { data: expenses },
     { data: transfers },
@@ -118,13 +120,17 @@ export default async function MutasiPage() {
     { data: settings },
     { data: households },
   ] = await Promise.all([
-    supabase
-      .from("payments")
-      .select(
-        "amount, kas_type, paid_date, created_at, household_id, period_month, period_year"
-      )
-      .eq("status", "confirmed")
-      .eq("excluded", false),
+    fetchAll<PaymentRow>((from, to) =>
+      supabase
+        .from("payments")
+        .select(
+          "amount, kas_type, paid_date, created_at, household_id, period_month, period_year"
+        )
+        .eq("status", "confirmed")
+        .eq("excluded", false)
+        .order("id")
+        .range(from, to)
+    ),
     supabase
       .from("contributions")
       .select(
@@ -173,7 +179,7 @@ export default async function MutasiPage() {
     .forEach((t) => transferReceiptUrls.set(t.id, buktiHref("transfer", t.id)));
 
   const commonArgs = {
-    payments: payments ?? [],
+    payments,
     contributions: contributions ?? [],
     expenses: expenses ?? [],
     transfers: transfers ?? [],

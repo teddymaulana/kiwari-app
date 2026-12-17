@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAll } from "@/lib/fetchAll";
 import type { KasType } from "@/lib/types";
 import { compareUnitNo } from "@/lib/types";
 
@@ -19,18 +20,22 @@ export async function getKasSaatIni(): Promise<KasSaatIni> {
   const admin = createAdminClient();
 
   const [
-    { data: payments },
+    payments,
     { data: contributions },
     { data: expenses },
     { data: transfers },
     { data: loans },
     { data: settings },
   ] = await Promise.all([
-    admin
-      .from("payments")
-      .select("amount, kas_type")
-      .eq("status", "confirmed")
-      .eq("excluded", false),
+    fetchAll<{ amount: number; kas_type: string }>((from, to) =>
+      admin
+        .from("payments")
+        .select("amount, kas_type")
+        .eq("status", "confirmed")
+        .eq("excluded", false)
+        .order("id")
+        .range(from, to)
+    ),
     admin.from("contributions").select("amount, kas_type").eq("excluded", false),
     admin.from("expenses").select("amount, kas_type"),
     admin.from("cash_transfers").select("amount, direction"),
@@ -48,7 +53,7 @@ export async function getKasSaatIni(): Promise<KasSaatIni> {
     tunai: Number(settings?.opening_balance_tunai ?? 0),
     bri: Number(settings?.opening_balance_bri ?? 0),
   };
-  (payments ?? []).forEach((p) => {
+  payments.forEach((p) => {
     kasBalance[p.kas_type as KasType] += Number(p.amount);
   });
   (contributions ?? []).forEach((c) => {

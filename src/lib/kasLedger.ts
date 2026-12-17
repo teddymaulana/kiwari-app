@@ -19,7 +19,7 @@ export type KasLedgerRow = {
   receiptUrl?: string;
 };
 
-type PaymentRow = {
+export type PaymentRow = {
   kas_type: string;
   paid_date: string;
   created_at: string;

@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/fetchAll";
 import { getCurrentUser } from "@/lib/auth";
 import type { Household, KasType, Payment, Settings } from "@/lib/types";
 import { MONTH_NAMES, formatRupiah, KAS_LABELS, compareUnitNo } from "@/lib/types";
@@ -55,7 +56,7 @@ export default async function ReportPage({
 
   if (isPengurus) {
     // Pengurus sees full household detail — same as before.
-    const [{ data: households }, { data: payments }, { data: exemptions }] =
+    const [{ data: households }, payments, { data: exemptions }] =
       await Promise.all([
         supabase
           .from("households")
@@ -63,13 +64,16 @@ export default async function ReportPage({
           .eq("is_active", true)
           .order("unit_no")
           .returns<Household[]>(),
-        supabase
-          .from("payments")
-          .select("*")
-          .eq("period_year", year)
-          .eq("status", "confirmed")
-          .eq("excluded", false)
-          .returns<Payment[]>(),
+        fetchAll<Payment>((from, to) =>
+          supabase
+            .from("payments")
+            .select("*")
+            .eq("period_year", year)
+            .eq("status", "confirmed")
+            .eq("excluded", false)
+            .order("id")
+            .range(from, to)
+        ),
         supabase
           .from("ipl_exemptions")
           .select("household_id, period_month")
@@ -81,7 +85,7 @@ export default async function ReportPage({
       unit_no: h.unit_no,
       label: `${h.unit_no} - ${h.name}`,
     }));
-    paidEntries = (payments ?? []).map((p) => ({
+    paidEntries = payments.map((p) => ({
       household_id: p.household_id,
       period_month: p.period_month,
       amount: Number(p.amount),
@@ -93,25 +97,30 @@ export default async function ReportPage({
     // Warga sees every unit for community-wide transparency, but only
     // through views that never expose names/phone numbers/notes — see
     // households_public / payments_public in schema.sql.
-    const [{ data: households }, { data: payments }] = await Promise.all([
+    const [{ data: households }, payments] = await Promise.all([
       supabase
         .from("households_public")
         .select("id, unit_no")
         .eq("is_active", true)
         .order("unit_no")
         .returns<{ id: string; unit_no: string }[]>(),
-      supabase
-        .from("payments_public")
-        .select("household_id, period_month, amount")
-        .eq("period_year", year)
-        .returns<PaidEntry[]>(),
+      // No id in the view — household + period is unique per payment.
+      fetchAll<PaidEntry>((from, to) =>
+        supabase
+          .from("payments_public")
+          .select("household_id, period_month, amount")
+          .eq("period_year", year)
+          .order("household_id")
+          .order("period_month")
+          .range(from, to)
+      ),
     ]);
     units = (households ?? []).map((h) => ({
       id: h.id,
       unit_no: h.unit_no,
       label: h.unit_no,
     }));
-    paidEntries = payments ?? [];
+    paidEntries = payments;
   }
 
   units.sort((a, b) => compareUnitNo(a.unit_no, b.unit_no));
@@ -131,20 +140,30 @@ export default async function ReportPage({
   // (Sumbangan — one-off income beyond the monthly IPL) count toward the
   // balance the same way payments do.
   const [
-    { data: allTimePayments },
+    allTimePayments,
     { data: allContributions },
     { data: allExpenses },
     { data: allTransfers },
     { data: allLoans },
     { data: settings },
   ] = await Promise.all([
-    isPengurus
-      ? supabase
-          .from("payments")
-          .select("amount, kas_type")
-          .eq("status", "confirmed")
-          .eq("excluded", false)
-      : supabase.from("payments_public").select("amount, kas_type"),
+    fetchAll<{ amount: number; kas_type: string }>((from, to) =>
+      isPengurus
+        ? supabase
+            .from("payments")
+            .select("amount, kas_type")
+            .eq("status", "confirmed")
+            .eq("excluded", false)
+            .order("id")
+            .range(from, to)
+        : supabase
+            .from("payments_public")
+            .select("amount, kas_type")
+            .order("household_id")
+            .order("period_year")
+            .order("period_month")
+            .range(from, to)
+    ),
     isPengurus
       ? supabase
           .from("contributions")
@@ -179,7 +198,7 @@ export default async function ReportPage({
     tunai: Number(settings?.opening_balance_tunai ?? 0),
     bri: Number(settings?.opening_balance_bri ?? 0),
   };
-  (allTimePayments ?? []).forEach((p) => {
+  allTimePayments.forEach((p) => {
     kasBalance[p.kas_type as KasType] += Number(p.amount);
   });
   (allContributions ?? []).forEach((c) => {
